@@ -80,10 +80,19 @@ subagent -r "<conversation_id>" \
 
 ## What to Expect
 
-- **Latency:**
-  - Simple `plan` + `--effort low` queries typically return in **3–6 seconds**.
+- **Latency & Model Defaults:**
+  - Simple `plan` + `--effort low` (or `--model gemini-4-hydrogen-low`) queries typically return in **3–10 seconds**.
+  - Leaving `--model` / `--effort` at defaults on quick prompts can be slow and hit `--print-timeout 30s` (`DEADLINE_EXCEEDED`). Specify `--effort low` for fast lookups and reserve higher effort for complex coding/debugging.
   - Multi-file analysis or edit-and-test loops can take **30–180+ seconds**.
   - Set `--print-timeout` to match or stay slightly below `execute_shell_command`'s `timeout_ms` (or use `background=true` with `--print-timeout 0` for long jobs).
+- **Built-in Web Lookup in `--mode plan`:**
+  - `subagent` has built-in web grounding and can answer live/current web queries in `--mode plan` without needing shell `curl` or bash permissions.
+- **Headless Permission Gotcha (`denied_actions`):**
+  - In `--mode plan`, if `subagent` attempts a `Bash` (`command`) tool call, headless mode auto-denies it, prints a plain-text warning before the JSON (`jetski: no output produced...`), and still exits `0` with `"status": "SUCCESS"` and `"response": ""` plus `"denied_actions"`.
+  - **Workarounds:**
+    - For pure reasoning, Q&A, or web queries in `--mode plan`, explicitly instruct `subagent` in the prompt *"answer without running shell commands or tools"*.
+    - For tasks that genuinely need shell execution, use `--mode auto --sandbox` or `--dangerously-skip-permissions` (or allow-rules in `settings.json`).
+    - When parsing `--output-format json`, check that `"response"` is non-empty and `"denied_actions"` is absent, and scan for the JSON object in case a warning line precedes `{...}`.
 - **JSON Output Structure (`--output-format json`):**
   ```json
   {
