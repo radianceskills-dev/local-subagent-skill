@@ -34,7 +34,7 @@ List all configured models with `pi --list-models`. Working models in `/home/tin
 | `trendyhome/gpt-5.6-terra` | General coding & reasoning |
 | `trendyhome/gpt-6-luna` | General coding & reasoning |
 | `trendyhome/devin/swe-1-6-slow` | Reasoning-enabled SWE model (`--thinking` supported) |
-| `trendyhome/gemini-4-hydrogen-xhigh` | Reasoning-enabled; if `pi`'s default system prompt triggers HTTP `429 RESOURCE_EXHAUSTED`, pass `--system-prompt "You are a helpful coding assistant."` |
+| `trendyhome/gemini-4-hydrogen-xhigh` | Reasoning-enabled (`--thinking` supported) |
 
 ## How to Invoke `pi`
 
