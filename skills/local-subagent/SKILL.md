@@ -1,108 +1,119 @@
 ---
 name: local-subagent
-description: Delegate focused coding, analysis, and multi-step tasks to the `subagent` CLI in the Local Sandbox. Explains when to use it, how to invoke it headlessly with safe modes and structured output, and what to expect.
+description: Delegate focused coding, analysis, and multi-step tasks to the `pi` coding-agent CLI in the Local Sandbox. Covers headless invocation, stdin handling, read-only vs edit modes, parallel subagents, model selection, and session resumption.
 ---
 
-# Local Subagent (`subagent` CLI)
+# Local Subagent (`pi` CLI)
 
-A standalone `subagent` CLI is installed in **Local Sandbox** (`/usr/local/bin/subagent`) and can be invoked via `execute_shell_command` to delegate self-contained tasks inside `/home/tincan` workspaces.
+The `pi` CLI (`@earendil-works/pi-coding-agent`) is installed in **Local Sandbox** (`/usr/local/bin/pi`) and can be invoked via `execute_shell_command` to delegate bounded tasks inside `/home/tincan` workspaces.
 
-## When to Use `subagent`
+## Critical Invocation Rules
 
-Use `subagent` when delegating bounded work that benefits from an isolated context window:
-- **Codebase exploration & Q&A:** Summarizing unfamiliar modules, tracing call paths, or finding bugs in read-only mode.
-- **Targeted implementation & refactoring:** Writing isolated functions, tests, or refactors inside a specific project directory.
+1. **Always close stdin with `< /dev/null`:** In non-TTY shells (`execute_shell_command`), `pi -p` hangs waiting for stdin EOF unless `< /dev/null` is appended.
+2. **Always pass `-p --offline`:** `-p` runs headlessly (never launch interactive TUI mode), and `--offline` skips startup update/network checks.
+3. **Wrap with `timeout`:** `pi` does not have a built-in `--print-timeout` flag, so use `timeout <seconds>s pi ...` (and an appropriate `timeout_ms` on `execute_shell_command`).
+
+## When to Use `pi`
+
+- **Codebase exploration & Q&A:** Summarizing modules, tracing call paths, or finding bugs in read-only mode (`--tools read,grep,find,ls`).
+- **Targeted implementation & refactoring:** Writing isolated functions, tests, or refactors inside a specific `workdir`.
 - **Code review & second opinions:** Reviewing a diff or proposing architectural trade-offs.
-- **Iterative sub-tasks:** Running a multi-turn investigation where each follow-up resumes the same `conversation_id`.
+- **Parallel sub-tasks:** Running multiple `pi` workers concurrently on independent directories or questions.
 
 **When NOT to use it:**
 - Simple one-line shell checks (`ls`, `grep`, `git status`, reading a single known file) — run those directly.
-- Interactive prompts — `subagent` must always be run headlessly (`-p`), never in interactive TUI mode.
-- Tasks targeting another host/device (e.g., `MyDevice`) — `subagent` in Local Sandbox only sees the Local Sandbox filesystem.
+- Tasks targeting another host/device (e.g., `MyDevice`) — `pi` in Local Sandbox only sees the Local Sandbox filesystem.
 
-## How to Invoke It
+## Configured Models (`trendyhome`)
 
-Always run `subagent` on **`Local Sandbox`** with `workdir` set to the target repository or folder.
+List all configured models with `pi --list-models`. Working models in `/home/tincan/.pi/agent/models.json`:
+
+| Model ID | Notes |
+| --- | --- |
+| `trendyhome/copilot/fusion-standard` | Fast, reliable default for coding/analysis |
+| `trendyhome/gpt-5.6-terra` | General coding & reasoning |
+| `trendyhome/gpt-6-luna` | General coding & reasoning |
+| `trendyhome/devin/swe-1-6-slow` | Reasoning-enabled SWE model (`--thinking` supported) |
+| `trendyhome/gemini-4-hydrogen-xhigh` | Reasoning-enabled; if `pi`'s default system prompt triggers HTTP `429 RESOURCE_EXHAUSTED`, pass `--system-prompt "You are a helpful coding assistant."` |
+
+## How to Invoke `pi`
+
+Always run on **`Local Sandbox`** with `workdir` set to the target repository or folder.
 
 ### 1. Read-Only Analysis (Recommended Default)
+Restrict tools to read-only inspection (`read,grep,find,ls`) or `--no-tools` for pure Q&A:
 ```bash
-subagent -p "Summarize the architecture of src/ and list any potential race conditions." \
-  --mode plan \
-  --effort low \
-  --output-format json \
-  --print-timeout 60s
+timeout 90s pi --offline -p \
+  --model trendyhome/copilot/fusion-standard \
+  --tools read,grep,find,ls \
+  --thinking low \
+  "Summarize the architecture of src/ and list any potential race conditions." \
+  < /dev/null
 ```
 
 ### 2. Editing Files in a Workspace
+Default tools (`read,bash,edit,write`) are enabled when `--tools` is omitted:
 ```bash
-subagent -p "Add unit tests for parser.ts and run the test suite." \
-  --mode accept-edits \
-  --effort medium \
-  --output-format json \
-  --print-timeout 180s
+timeout 180s pi --offline -p \
+  --model trendyhome/copilot/fusion-standard \
+  --thinking medium \
+  "Add unit tests for parser.ts and run the test suite." \
+  < /dev/null
 ```
 
-### 3. Autonomous / Unattended Execution
-For multi-step tasks that need command execution without interactive approval:
+### 3. Structured Event Stream (JSON)
+Use `--mode json` for NDJSON event output (note: `pi` emits one JSON event per line, not a single summary object):
 ```bash
-subagent -p "Diagnose and fix the failing build." \
-  --mode auto \
-  --sandbox \
-  --output-format json \
-  --print-timeout 240s
-```
-Use `--dangerously-skip-permissions` only when full unattended tool execution is explicitly appropriate for the task.
-
-### 4. Resuming a Subagent Conversation
-Every JSON response includes a `conversation_id`. Pass it back to continue the same subagent thread:
-```bash
-subagent -r "<conversation_id>" \
-  -p "Now apply the fix you proposed in step 2." \
-  --mode accept-edits \
-  --output-format json \
-  --print-timeout 120s
+timeout 90s pi --offline -p --mode json \
+  --model trendyhome/copilot/fusion-standard \
+  --tools read,grep,find,ls \
+  "Inspect package.json and list all test scripts." \
+  < /dev/null
 ```
 
-## Key Flags & Options
+### 4. Resuming a Session
+To continue the most recent session in the same `workdir`, pass `-c` (`--continue`), or target a specific session with `--session <path|id>`:
+```bash
+timeout 90s pi --offline -p -c \
+  --model trendyhome/copilot/fusion-standard \
+  "Now check if those race conditions affect the worker pool." \
+  < /dev/null
+```
+(For ephemeral one-off runs that should not be saved, pass `--no-session`.)
 
-| Flag | Purpose | Notes |
-| --- | --- | --- |
-| `-p`, `--print` | Headless single-turn execution | **Always required** when calling from a tool shell |
-| `--mode <mode>` | Permission level | `plan` (read-only), `accept-edits`, `auto` |
-| `--output-format <fmt>` | Output format | `json` (recommended), `stream-json`, `text` |
-| `--json-schema <schema>` | Enforce structured JSON | Accepts inline JSON schema or file path |
-| `--model <id>` | Select model | Run `subagent models` to list available IDs |
-| `--effort <level>` | Reasoning depth | `low`, `medium`, `high`, `xhigh`, `max` |
-| `--print-timeout <dur>` | CLI turn timeout | e.g. `30s`, `120s`, or `0` to wait until completion |
-| `-r`, `--conversation <id>` | Resume session | Continues a prior `conversation_id` |
-| `--add-dir <path>` | Extra workspace dir | Repeatable |
-| `--sandbox` | Restricted terminal | Recommended with `--mode auto` |
+### 5. Running Multiple Parallel Subagents
+Multiple `pi` instances can run concurrently in the same shell call using background jobs (`&`) + `wait`:
+- **Always pass `--no-session`** (or separate `--session <file>` / `--session-dir <dir>` per worker) so concurrent workers do not race on the same `workdir` session history.
+- **Avoid write conflicts:** Use read-only `--tools read,grep,find,ls` for parallel analysis, or assign each worker to disjoint files/directories if editing.
+- **Redirect each worker's output** to its own temp file, then `wait` and print/clean up:
 
-## What to Expect
+```bash
+timeout 120s sh -c '
+  pi --offline -p --no-session --tools read,grep,find,ls \
+    --model trendyhome/copilot/fusion-standard \
+    "Audit src/auth/ for edge cases." < /dev/null > /tmp/pi_1.out 2>&1 &
+  p1=$!
 
-- **Latency & Model Defaults:**
-  - Simple `plan` + `--effort low` (or `--model gemini-4-hydrogen-low`) queries typically return in **3–10 seconds**.
-  - Leaving `--model` / `--effort` at defaults on quick prompts can be slow and hit `--print-timeout 30s` (`DEADLINE_EXCEEDED`). Specify `--effort low` for fast lookups and reserve higher effort for complex coding/debugging.
-  - Multi-file analysis or edit-and-test loops can take **30–180+ seconds**.
-  - Set `--print-timeout` to match or stay slightly below `execute_shell_command`'s `timeout_ms` (or use `background=true` with `--print-timeout 0` for long jobs).
-- **Built-in Web Lookup in `--mode plan`:**
-  - `subagent` has built-in web grounding and can answer live/current web queries in `--mode plan` without needing shell `curl` or bash permissions.
-- **Headless Permission Gotcha (`denied_actions`):**
-  - In `--mode plan`, if `subagent` attempts a `Bash` (`command`) tool call, headless mode auto-denies it, prints a plain-text warning before the JSON (`jetski: no output produced...`), and still exits `0` with `"status": "SUCCESS"` and `"response": ""` plus `"denied_actions"`.
-  - **Workarounds:**
-    - For pure reasoning, Q&A, or web queries in `--mode plan`, explicitly instruct `subagent` in the prompt *"answer without running shell commands or tools"*.
-    - For tasks that genuinely need shell execution, use `--mode auto --sandbox` or `--dangerously-skip-permissions` (or allow-rules in `settings.json`).
-    - When parsing `--output-format json`, check that `"response"` is non-empty and `"denied_actions"` is absent, and scan for the JSON object in case a warning line precedes `{...}`.
-- **JSON Output Structure (`--output-format json`):**
-  ```json
-  {
-    "conversation_id": "...",
-    "status": "SUCCESS",
-    "response": "...",
-    "duration_seconds": 3.72,
-    "num_turns": 1,
-    "usage": { "input_tokens": 10830, "output_tokens": 87, "total_tokens": 10917 }
-  }
-  ```
-- **Failures & Timeouts:** If the CLI hits `--print-timeout`, it exits non-zero (e.g., `DEADLINE_EXCEEDED`). Retry with a higher `--print-timeout`, narrower prompt scope, or lower `--effort`.
-- **Verification:** Always verify changes made by `subagent` (e.g., inspect `git diff`, read edited files, or run tests) before reporting completion.
+  pi --offline -p --no-session --tools read,grep,find,ls \
+    --model trendyhome/copilot/fusion-standard \
+    "Audit src/api/ for input validation bugs." < /dev/null > /tmp/pi_2.out 2>&1 &
+  p2=$!
+
+  wait $p1; e1=$?
+  wait $p2; e2=$?
+  echo "=== worker 1 (exit $e1) ==="; cat /tmp/pi_1.out
+  echo "=== worker 2 (exit $e2) ==="; cat /tmp/pi_2.out
+  rm -f /tmp/pi_1.out /tmp/pi_2.out
+'
+```
+
+## Flag Reference
+
+- `--model <provider/id>` (or `--model <provider/id>:<thinking>`)
+- `--thinking off|minimal|low|medium|high|xhigh|max`
+- `--mode text|json|rpc` (output format)
+- `--tools read,grep,find,ls` / `--no-tools` (tool restriction)
+- `-c` / `--continue` or `--session <path|id>` (session resumption)
+- `--no-session` (ephemeral run; required/recommended for parallel workers)
+- `--system-prompt "..."` / `--append-system-prompt "..."`
+- `--no-skills`, `--no-context-files`, `--no-mcp` (skip extra context for faster/minimal runs)

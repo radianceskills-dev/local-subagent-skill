@@ -2,7 +2,7 @@
 
 [![skills.sh](https://skills.sh/b/radianceskills-dev/local-subagent-skill)](https://skills.sh/radianceskills-dev/local-subagent-skill)
 
-An agent skill instructing AI assistants on how and when to delegate tasks to the `subagent` CLI available in the Local Sandbox.
+An agent skill instructing AI assistants on how and when to delegate tasks (including parallel subagents) to the `pi` coding-agent CLI (`@earendil-works/pi-coding-agent`) in the Local Sandbox.
 
 ## Install
 
