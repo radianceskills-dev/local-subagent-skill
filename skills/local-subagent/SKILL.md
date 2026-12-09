@@ -5,7 +5,7 @@ description: Delegate focused coding, analysis, and multi-step tasks to the `pi`
 
 # Local Subagent (`pi` CLI)
 
-The `pi` CLI (`@earendil-works/pi-coding-agent`) is installed in **Local Sandbox** (`/usr/local/bin/pi`) and can be invoked via `execute_shell_command` to delegate bounded tasks inside `/home/tincan` workspaces.
+The `pi` CLI (`@earendil-works/pi-coding-agent`) is installed in **Local Sandbox** (`/usr/local/bin/pi`) as a wrapper that automatically enforces clean defaults (`--offline`, `--no-session`, `--no-skills`, `--no-context-files`, `--tools read,edit`), while allowing explicit overrides. It can be invoked via `execute_shell_command` to delegate bounded tasks inside `/home/tincan` workspaces.
 
 ## Critical Invocation Rules
 
