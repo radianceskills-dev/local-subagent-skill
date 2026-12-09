@@ -1,28 +1,86 @@
 ---
 name: local-subagent
-description: Delegate focused coding, analysis, and multi-step tasks to the `pi` coding-agent CLI in the Local Sandbox. Covers headless invocation, stdin handling, read-only vs edit modes, parallel subagents, model selection, and session resumption.
+description: Delegate focused coding, analysis, and multi-step tasks to the `subagent` and `pi` CLIs in the Local Sandbox. Covers headless invocation, stdin handling, read-only vs edit modes, parallel subagents, fixed vs selectable models, and session resumption.
 ---
 
-# Local Subagent (`pi` CLI)
+# Local Subagents (`subagent` + `pi` CLIs)
 
-The `pi` CLI (`@earendil-works/pi-coding-agent`) is installed in **Local Sandbox** (`/usr/local/bin/pi`) as a wrapper that automatically enforces clean defaults (`--offline`, `--no-session`, `--no-skills`, `--no-context-files`, `--tools read,edit`), while allowing explicit overrides. It can be invoked via `execute_shell_command` to delegate bounded tasks inside `/home/tincan` workspaces.
+Two delegation CLIs are installed in **Local Sandbox** and can be invoked via `execute_shell_command` to delegate bounded tasks inside `/home/tincan` workspaces:
+
+| CLI | Path | Model | Best for |
+| --- | --- | --- | --- |
+| `subagent` | `/usr/local/bin/subagent` | **Fixed:** Gemini 4 Hydrogen (XHigh) — preselected, not overridable | Hard reasoning, deep code review, tricky multi-step implementation |
+| `pi` | `/usr/local/bin/pi` | Selectable (`--model`, see below) | Fast/cheap exploration, targeted edits, parallel workers, JSON event streams |
+
+**Choosing:** reach for `subagent` when the task needs maximum reasoning quality; reach for `pi` when speed, cost, model variety, or structured event output matters. Both can run concurrently.
+
+---
+
+# 1. `subagent` CLI
+
+`subagent` runs a high-reasoning coding agent with the model **hardcoded to Gemini 4 Hydrogen (XHigh)**. Calling it never needs — and cannot use — model selection.
+
+## Critical Invocation Rules
+
+1. **Never pass `--model` or `--effort`:** they are rejected with exit code 2. The model/reasoning level is fixed by the wrapper.
+2. **Attach the prompt with `=`:** use `--print="your prompt"` (or `-p="your prompt"`). A bare `-p "text"` misparses and swallows the next flag as the prompt.
+3. **Durations need units:** `--print-timeout=150s`, not `150`.
+4. **Headless = `--print`:** never launch the interactive TUI. Print mode runs tools (read/edit/bash) without permission prompts, so bound the task clearly and set an appropriate `timeout_ms` on `execute_shell_command`.
+
+## How to Invoke `subagent`
+
+Always run on **`Local Sandbox`** with `workdir` set to the target repository or folder.
+
+### Read-Only Analysis / Second Opinion
+```bash
+subagent --print-timeout=150s \
+  --print="Review src/worker-pool.ts for race conditions. Do not modify any files; report findings only."
+```
+
+### Implementation / Refactoring in a Workspace
+```bash
+subagent --print-timeout=300s \
+  --print="Add unit tests for parser.ts and run the test suite. Report what changed."
+```
+For extra safety on untrusted tasks, add `--sandbox` (terminal restrictions) or `--mode plan` (planning only).
+
+### Extra Directories
+```bash
+subagent --add-dir /home/tincan/other-repo --print-timeout=150s \
+  --print="Compare the API client in this repo with /home/tincan/other-repo and list divergences."
+```
+
+### Resuming a Session
+```bash
+subagent -c --print-timeout=150s --print="Now check whether those findings affect the retry path."
+```
+`-c`/`--continue` resumes the most recent conversation in the same project; `--conversation <id>` targets a specific one (`subagent conversations list`).
+
+### Useful Flags (model flags intentionally absent)
+- `--print="..."` / `-p="..."` — headless single prompt
+- `--print-timeout=<duration>` — e.g. `150s`, `5m` (default `0s` = wait for completion)
+- `--output-format text|json|stream-json` — structured output
+- `--add-dir <path>` — additional workspace directories (repeatable)
+- `-c` / `--continue`, `--conversation <id>` — session resumption
+- `--mode accept-edits|auto|plan` — execution mode
+- `--sandbox` — terminal restrictions
+- `--dangerously-skip-permissions` — auto-approve everything (avoid unless needed)
+- `--disable-slash-commands`, `--settings <json|file>` — session tweaks
+
+### Parallel `subagent` Workers
+Run each worker in a **separate `workdir`** (sessions are per-project) and redirect output to its own temp file, then `wait` and collect. Prefer read-only prompts for parallel runs; if editing, assign disjoint directories.
+
+---
+
+# 2. `pi` CLI
+
+The `pi` CLI (`@earendil-works/pi-coding-agent`) is installed in **Local Sandbox** (`/usr/local/bin/pi`) as a wrapper that automatically enforces clean defaults (`--offline`, `--no-session`, `--no-skills`, `--no-context-files`, `--tools read,edit`), while allowing explicit overrides. It offers selectable models and fine-grained tool restriction.
 
 ## Critical Invocation Rules
 
 1. **Always close stdin with `< /dev/null`:** In non-TTY shells (`execute_shell_command`), `pi -p` hangs waiting for stdin EOF unless `< /dev/null` is appended.
 2. **Always pass `-p --offline`:** `-p` runs headlessly (never launch interactive TUI mode), and `--offline` skips startup update/network checks.
-3. **Wrap with `timeout`:** `pi` does not have a built-in `--print-timeout` flag, so use `timeout <seconds>s pi ...` (and an appropriate `timeout_ms` on `execute_shell_command`).
-
-## When to Use `pi`
-
-- **Codebase exploration & Q&A:** Summarizing modules, tracing call paths, or finding bugs in read-only mode (`--tools read,grep,find,ls`).
-- **Targeted implementation & refactoring:** Writing isolated functions, tests, or refactors inside a specific `workdir`.
-- **Code review & second opinions:** Reviewing a diff or proposing architectural trade-offs.
-- **Parallel sub-tasks:** Running multiple `pi` workers concurrently on independent directories or questions.
-
-**When NOT to use it:**
-- Simple one-line shell checks (`ls`, `grep`, `git status`, reading a single known file) — run those directly.
-- Tasks targeting another host/device (e.g., `MyDevice`) — `pi` in Local Sandbox only sees the Local Sandbox filesystem.
+3. **Wrap with `timeout`:** `pi` does not have a built-in print-timeout flag, so use `timeout <seconds>s pi ...` (and an appropriate `timeout_ms` on `execute_shell_command`).
 
 ## Configured Models (`trendyhome`)
 
@@ -52,10 +110,11 @@ timeout 90s pi --offline -p \
 ```
 
 ### 2. Editing Files in a Workspace
-Default tools (`read,bash,edit,write`) are enabled when `--tools` is omitted:
+The wrapper defaults to `--tools read,edit`; pass `--tools read,bash,edit,write` explicitly to enable shell commands and file creation:
 ```bash
 timeout 180s pi --offline -p \
   --model trendyhome/copilot/fusion-standard \
+  --tools read,bash,edit,write \
   --thinking medium \
   "Add unit tests for parser.ts and run the test suite." \
   < /dev/null
@@ -117,3 +176,10 @@ timeout 120s sh -c '
 - `--no-session` (ephemeral run; required/recommended for parallel workers)
 - `--system-prompt "..."` / `--append-system-prompt "..."`
 - `--no-skills`, `--no-context-files`, `--no-mcp` (skip extra context for faster/minimal runs)
+
+---
+
+## When NOT to Delegate (either CLI)
+
+- Simple one-line shell checks (`ls`, `grep`, `git status`, reading a single known file) — run those directly.
+- Tasks targeting another host/device (e.g., `MyDevice`) — both CLIs in Local Sandbox only see the Local Sandbox filesystem.
