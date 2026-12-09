@@ -84,15 +84,17 @@ The `pi` CLI (`@earendil-works/pi-coding-agent`) is installed in **Local Sandbox
 
 ## Configured Models (`trendyhome`)
 
-List all configured models with `pi --list-models`. Working models in `/home/tincan/.pi/agent/models.json`:
+List all configured models with `pi --list-models`. **Only these five models are configured** in `/home/tincan/.pi/agent/models.json` — do not pass any other model ID.
 
-| Model ID | Notes |
+**Model selection policy:** default to `trendyhome/gpt-5.6-terra` or `trendyhome/gpt-6-luna` for normal coding, analysis, and multi-step tasks. Use the other three models only for easy, lightweight tasks (quick lookups, simple summaries, trivial edits).
+
+| Model ID | Role |
 | --- | --- |
-| `trendyhome/copilot/fusion-standard` | Fast, reliable default for coding/analysis |
-| `trendyhome/gpt-5.6-terra` | General coding & reasoning |
-| `trendyhome/gpt-6-luna` | General coding & reasoning |
-| `trendyhome/devin/swe-1-6-slow` | Reasoning-enabled SWE model (`--thinking` supported) |
-| `trendyhome/gemini-4-hydrogen-xhigh` | Reasoning-enabled (`--thinking` supported) |
+| `trendyhome/gpt-5.6-terra` | **Default** — general coding & reasoning |
+| `trendyhome/gpt-6-luna` | **Default alternative** — general coding & reasoning |
+| `trendyhome/copilot/fusion-standard` | Easy tasks — fast, cheap exploration |
+| `trendyhome/gemini-flash-lite-latest` | Easy tasks — fastest/lightest lookups & summaries |
+| `trendyhome/devin/swe-1-6-slow` | Easy, well-scoped SWE tasks — reasoning-enabled (`--thinking` supported) |
 
 ## How to Invoke `pi`
 
@@ -102,7 +104,7 @@ Always run on **`Local Sandbox`** with `workdir` set to the target repository or
 Restrict tools to read-only inspection (`read,grep,find,ls`) or `--no-tools` for pure Q&A:
 ```bash
 timeout 90s pi --offline -p \
-  --model trendyhome/copilot/fusion-standard \
+  --model trendyhome/gpt-5.6-terra \
   --tools read,grep,find,ls \
   --thinking low \
   "Summarize the architecture of src/ and list any potential race conditions." \
@@ -113,7 +115,7 @@ timeout 90s pi --offline -p \
 The wrapper defaults to `--tools read,edit`; pass `--tools read,bash,edit,write` explicitly to enable shell commands and file creation:
 ```bash
 timeout 180s pi --offline -p \
-  --model trendyhome/copilot/fusion-standard \
+  --model trendyhome/gpt-5.6-terra \
   --tools read,bash,edit,write \
   --thinking medium \
   "Add unit tests for parser.ts and run the test suite." \
@@ -124,7 +126,7 @@ timeout 180s pi --offline -p \
 Use `--mode json` for NDJSON event output (note: `pi` emits one JSON event per line, not a single summary object):
 ```bash
 timeout 90s pi --offline -p --mode json \
-  --model trendyhome/copilot/fusion-standard \
+  --model trendyhome/gpt-5.6-terra \
   --tools read,grep,find,ls \
   "Inspect package.json and list all test scripts." \
   < /dev/null
@@ -134,7 +136,7 @@ timeout 90s pi --offline -p --mode json \
 To continue the most recent session in the same `workdir`, pass `-c` (`--continue`), or target a specific session with `--session <path|id>`:
 ```bash
 timeout 90s pi --offline -p -c \
-  --model trendyhome/copilot/fusion-standard \
+  --model trendyhome/gpt-5.6-terra \
   "Now check if those race conditions affect the worker pool." \
   < /dev/null
 ```
@@ -149,12 +151,12 @@ Multiple `pi` instances can run concurrently in the same shell call using backgr
 ```bash
 timeout 120s sh -c '
   pi --offline -p --no-session --tools read,grep,find,ls \
-    --model trendyhome/copilot/fusion-standard \
+    --model trendyhome/gpt-5.6-terra \
     "Audit src/auth/ for edge cases." < /dev/null > /tmp/pi_1.out 2>&1 &
   p1=$!
 
   pi --offline -p --no-session --tools read,grep,find,ls \
-    --model trendyhome/copilot/fusion-standard \
+    --model trendyhome/gpt-5.6-terra \
     "Audit src/api/ for input validation bugs." < /dev/null > /tmp/pi_2.out 2>&1 &
   p2=$!
 
