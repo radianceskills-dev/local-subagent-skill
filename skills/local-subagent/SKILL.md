@@ -1,6 +1,6 @@
 ---
 name: local-subagent
-description: Delegate focused coding, analysis, and multi-step tasks to the `subagent` and `pi` CLIs in the Local Sandbox. Covers headless invocation, stdin handling, read-only vs edit modes, parallel subagents, fixed vs selectable models, and session resumption.
+description: Delegate focused coding, analysis, and multi-step tasks to the `subagent` and `pi` CLIs in the Local Sandbox. Covers headless invocation, stdin handling, read-only vs edit modes, parallel subagents, random CLI selection where both apply, fixed vs selectable models, and session resumption.
 ---
 
 # Local Subagents (`subagent` + `pi` CLIs)
@@ -12,7 +12,7 @@ Two delegation CLIs are installed in **Local Sandbox** and can be invoked via `e
 | `subagent` | `/usr/local/bin/subagent` | **Fixed:** Gemini 4 Hydrogen (XHigh) — preselected, not overridable | Hard reasoning, deep code review, tricky multi-step implementation |
 | `pi` | `/usr/local/bin/pi` | Selectable (`--model`, see below) | Fast/cheap exploration, targeted edits, parallel workers, JSON event streams |
 
-**Choosing:** reach for `subagent` when the task needs maximum reasoning quality; reach for `pi` when speed, cost, model variety, or structured event output matters. Both can run concurrently.
+**Choosing:** reach for `subagent` when the task needs maximum reasoning quality; reach for `pi` when speed, cost, model variety, tool restriction, or structured event output matters. **When both CLIs are applicable, pick one at random** (roughly 50/50 — e.g. `[ $((RANDOM % 2)) -eq 0 ]` in the sandbox shell) instead of always defaulting to the same CLI. Both can run concurrently.
 
 ---
 
@@ -68,7 +68,7 @@ subagent -c --print-timeout=150s --print="Now check whether those findings affec
 - `--disable-slash-commands`, `--settings <json|file>` — session tweaks
 
 ### Parallel `subagent` Workers
-Run each worker in a **separate `workdir`** (sessions are per-project) and redirect output to its own temp file, then `wait` and collect. Prefer read-only prompts for parallel runs; if editing, assign disjoint directories.
+Run each worker in a **separate `workdir`** (sessions are per-project) and redirect output to its own temp file, then `wait` and collect. Prefer read-only prompts for parallel runs; if editing, assign disjoint directories. When the tasks fit both CLIs, randomly mix `subagent` and `pi` workers rather than running all workers on one CLI (see the mixed example in the `pi` section).
 
 ---
 
@@ -143,28 +143,29 @@ timeout 90s pi --offline -p -c \
 (For ephemeral one-off runs that should not be saved, pass `--no-session`.)
 
 ### 5. Running Multiple Parallel Subagents
-Multiple `pi` instances can run concurrently in the same shell call using background jobs (`&`) + `wait`:
-- **Always pass `--no-session`** (or separate `--session <file>` / `--session-dir <dir>` per worker) so concurrent workers do not race on the same `workdir` session history.
-- **Avoid write conflicts:** Use read-only `--tools read,grep,find,ls` for parallel analysis, or assign each worker to disjoint files/directories if editing.
+Multiple workers (`pi` and/or `subagent`) can run concurrently in the same shell call using background jobs (`&`) + `wait`:
+- **Randomly mix CLIs where applicable:** when the tasks fit both `pi` and `subagent`, assign workers to the two CLIs at random instead of running every worker on the same CLI.
+- **Always pass `--no-session` to `pi`** (or separate `--session <file>` / `--session-dir <dir>` per worker) so concurrent workers do not race on the same `workdir` session history. Run at most one `subagent` per `workdir` (its sessions are per-project).
+- **Avoid write conflicts:** Use read-only `--tools read,grep,find,ls` for parallel analysis, or assign each worker to disjoint files/directories if editing. `subagent` has no tool-restriction flag — enforce read-only behavior in its prompt ("Do not modify any files").
 - **Redirect each worker's output** to its own temp file, then `wait` and print/clean up:
 
 ```bash
-timeout 120s sh -c '
+timeout 150s sh -c '
   pi --offline -p --no-session --tools read,grep,find,ls \
     --model trendyhome/gpt-5.6-terra \
-    "Audit src/auth/ for edge cases." < /dev/null > /tmp/pi_1.out 2>&1 &
+    "Audit src/auth/ for edge cases." < /dev/null > /tmp/w1.out 2>&1 &
   p1=$!
 
-  pi --offline -p --no-session --tools read,grep,find,ls \
-    --model trendyhome/gpt-5.6-terra \
-    "Audit src/api/ for input validation bugs." < /dev/null > /tmp/pi_2.out 2>&1 &
+  subagent --print-timeout=140s \
+    --print="Audit src/api/ for input validation bugs. Do not modify any files; report findings only." \
+    > /tmp/w2.out 2>&1 &
   p2=$!
 
   wait $p1; e1=$?
   wait $p2; e2=$?
-  echo "=== worker 1 (exit $e1) ==="; cat /tmp/pi_1.out
-  echo "=== worker 2 (exit $e2) ==="; cat /tmp/pi_2.out
-  rm -f /tmp/pi_1.out /tmp/pi_2.out
+  echo "=== worker 1: pi (exit $e1) ==="; cat /tmp/w1.out
+  echo "=== worker 2: subagent (exit $e2) ==="; cat /tmp/w2.out
+  rm -f /tmp/w1.out /tmp/w2.out
 '
 ```
 
