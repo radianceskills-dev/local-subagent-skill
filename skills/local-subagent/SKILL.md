@@ -24,7 +24,7 @@ Two delegation CLIs are installed in **Local Sandbox** and can be invoked via `e
 
 1. **Never pass `--model` or `--effort`:** they are rejected with exit code 2. The model/reasoning level is fixed by the wrapper.
 2. **Attach the prompt with `=`:** use `--print="your prompt"` (or `-p="your prompt"`). A bare `-p "text"` misparses and swallows the next flag as the prompt.
-3. **Durations need units:** `--print-timeout=150s`, not `150`.
+3. **Do NOT use `--print-timeout`:** `execute_shell_command` already bounds execution via `timeout_ms`. Passing `--print-timeout` is redundant and can prematurely kill slower high-reasoning runs; omit it so `subagent` waits for completion.
 4. **Headless = `--print`:** never launch the interactive TUI. Print mode runs tools (read/edit/bash) without permission prompts, so bound the task clearly and set an appropriate `timeout_ms` on `execute_shell_command`.
 
 ## How to Invoke `subagent`
@@ -33,32 +33,31 @@ Always run on **`Local Sandbox`** with `workdir` set to the target repository or
 
 ### Read-Only Analysis / Second Opinion
 ```bash
-subagent --print-timeout=150s \
+subagent \
   --print="Review src/worker-pool.ts for race conditions. Do not modify any files; report findings only."
 ```
 
 ### Implementation / Refactoring in a Workspace
 ```bash
-subagent --print-timeout=300s \
+subagent \
   --print="Add unit tests for parser.ts and run the test suite. Report what changed."
 ```
 For extra safety on untrusted tasks, add `--sandbox` (terminal restrictions) or `--mode plan` (planning only).
 
 ### Extra Directories
 ```bash
-subagent --add-dir /home/tincan/other-repo --print-timeout=150s \
+subagent --add-dir /home/tincan/other-repo \
   --print="Compare the API client in this repo with /home/tincan/other-repo and list divergences."
 ```
 
 ### Resuming a Session
 ```bash
-subagent -c --print-timeout=150s --print="Now check whether those findings affect the retry path."
+subagent -c --print="Now check whether those findings affect the retry path."
 ```
 `-c`/`--continue` resumes the most recent conversation in the same project; `--conversation <id>` targets a specific one (`subagent conversations list`).
 
-### Useful Flags (model flags intentionally absent)
+### Useful Flags (model and timeout flags intentionally omitted)
 - `--print="..."` / `-p="..."` — headless single prompt
-- `--print-timeout=<duration>` — e.g. `150s`, `5m` (default `0s` = wait for completion)
 - `--output-format text|json|stream-json` — structured output
 - `--add-dir <path>` — additional workspace directories (repeatable)
 - `-c` / `--continue`, `--conversation <id>` — session resumption
@@ -80,7 +79,7 @@ The `pi` CLI (`@earendil-works/pi-coding-agent`) is installed in **Local Sandbox
 
 1. **Always close stdin with `< /dev/null`:** In non-TTY shells (`execute_shell_command`), `pi -p` hangs waiting for stdin EOF unless `< /dev/null` is appended.
 2. **Always pass `-p --offline`:** `-p` runs headlessly (never launch interactive TUI mode), and `--offline` skips startup update/network checks.
-3. **Wrap with `timeout`:** `pi` does not have a built-in print-timeout flag, so use `timeout <seconds>s pi ...` (and an appropriate `timeout_ms` on `execute_shell_command`).
+3. **Do NOT wrap with `timeout`:** `execute_shell_command` already bounds execution via `timeout_ms`. Wrapping `pi` in `timeout` is unnecessary and can prematurely kill slower runs.
 
 ## Configured Models (`trendyhome`)
 
@@ -103,7 +102,7 @@ Always run on **`Local Sandbox`** with `workdir` set to the target repository or
 ### 1. Read-Only Analysis (Recommended Default)
 Restrict tools to read-only inspection (`read,grep,find,ls`) or `--no-tools` for pure Q&A:
 ```bash
-timeout 90s pi --offline -p \
+pi --offline -p \
   --model trendyhome/gpt-5.6-terra \
   --tools read,grep,find,ls \
   --thinking low \
@@ -114,7 +113,7 @@ timeout 90s pi --offline -p \
 ### 2. Editing Files in a Workspace
 The wrapper defaults to `--tools read,edit`; pass `--tools read,bash,edit,write` explicitly to enable shell commands and file creation:
 ```bash
-timeout 180s pi --offline -p \
+pi --offline -p \
   --model trendyhome/gpt-5.6-terra \
   --tools read,bash,edit,write \
   --thinking medium \
@@ -125,7 +124,7 @@ timeout 180s pi --offline -p \
 ### 3. Structured Event Stream (JSON)
 Use `--mode json` for NDJSON event output (note: `pi` emits one JSON event per line, not a single summary object):
 ```bash
-timeout 90s pi --offline -p --mode json \
+pi --offline -p --mode json \
   --model trendyhome/gpt-5.6-terra \
   --tools read,grep,find,ls \
   "Inspect package.json and list all test scripts." \
@@ -135,7 +134,7 @@ timeout 90s pi --offline -p --mode json \
 ### 4. Resuming a Session
 To continue the most recent session in the same `workdir`, pass `-c` (`--continue`), or target a specific session with `--session <path|id>`:
 ```bash
-timeout 90s pi --offline -p -c \
+pi --offline -p -c \
   --model trendyhome/gpt-5.6-terra \
   "Now check if those race conditions affect the worker pool." \
   < /dev/null
@@ -150,13 +149,13 @@ Multiple workers (`pi` and/or `subagent`) can run concurrently in the same shell
 - **Redirect each worker's output** to its own temp file, then `wait` and print/clean up:
 
 ```bash
-timeout 150s sh -c '
+sh -c '
   pi --offline -p --no-session --tools read,grep,find,ls \
     --model trendyhome/gpt-5.6-terra \
     "Audit src/auth/ for edge cases." < /dev/null > /tmp/w1.out 2>&1 &
   p1=$!
 
-  subagent --print-timeout=140s \
+  subagent \
     --print="Audit src/api/ for input validation bugs. Do not modify any files; report findings only." \
     > /tmp/w2.out 2>&1 &
   p2=$!
